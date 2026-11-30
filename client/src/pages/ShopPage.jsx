@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ProductCard from '../components/home/ProductCard';
 import { categories } from '../constants/homeData';
-import { fetchProducts } from '../services/productApi';
+import { fetchProductPage } from '../services/productApi';
+import { useAsyncData } from '../hooks/useAsyncData';
+
+const pageSize = 12;
 
 const sortOptions = [
   { value: 'featured', label: 'Featured' },
@@ -12,60 +15,48 @@ const sortOptions = [
 ];
 
 function ShopPage() {
-  const [catalog, setCatalog] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [sortBy, setSortBy] = useState('featured');
-
-  const loadProducts = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMessage('');
-
-    try {
-      setCatalog(await fetchProducts());
-    } catch (error) {
-      setErrorMessage(error.message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
-    loadProducts();
-  }, [loadProducts]);
+    const timeoutId = window.setTimeout(() => {
+      setAppliedSearch(searchTerm.trim());
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timeoutId);
+  }, [searchTerm]);
 
-  const filteredProducts = useMemo(() => {
-    const normalizedSearch = searchTerm.trim().toLowerCase();
-    const matchingProducts = catalog.filter((product) => {
-      const matchesCategory =
-        selectedCategory === 'All' || product.category === selectedCategory;
-      const matchesSearch =
-        !normalizedSearch ||
-        [product.name, product.category, product.vendor].some((value) =>
-          value.toLowerCase().includes(normalizedSearch),
-        );
-
-      return matchesCategory && matchesSearch;
-    });
-
-    return [...matchingProducts].sort((firstProduct, secondProduct) => {
-      if (sortBy === 'price-asc') {
-        return firstProduct.price - secondProduct.price;
-      }
-
-      if (sortBy === 'price-desc') {
-        return secondProduct.price - firstProduct.price;
-      }
-
-      if (sortBy === 'name') {
-        return firstProduct.name.localeCompare(secondProduct.name);
-      }
-
-      return catalog.indexOf(firstProduct) - catalog.indexOf(secondProduct);
-    });
-  }, [catalog, searchTerm, selectedCategory, sortBy]);
+  const loadProducts = useCallback(
+    (signal) => fetchProductPage(
+      {
+        search: appliedSearch,
+        category: selectedCategory === 'All' ? '' : selectedCategory,
+        minPrice,
+        maxPrice,
+        sort: sortBy === 'featured' ? '' : sortBy,
+        page,
+        limit: pageSize,
+      },
+      { signal },
+    ),
+    [appliedSearch, maxPrice, minPrice, page, selectedCategory, sortBy],
+  );
+  const {
+    data: productPage,
+    isLoading,
+    error,
+    retry: loadProductsAgain,
+  } = useAsyncData(loadProducts, {
+    products: [],
+    pagination: { page: 1, limit: pageSize, total: 0, totalPages: 0 },
+  });
+  const products = productPage?.products || [];
+  const pagination = productPage?.pagination;
 
   return (
     <div className="shop-page">
@@ -90,7 +81,7 @@ function ShopPage() {
           <div className="shop-toolbar">
             <label className="search-field">
               <span className="search-icon" aria-hidden="true">⌕</span>
-              <span className="sr-only">Search products</span>
+              <span className="visually-hidden">Search products</span>
               <input
                 type="search"
                 placeholder="Search products, categories or stores"
@@ -102,7 +93,10 @@ function ShopPage() {
               <span>Sort by</span>
               <select
                 value={sortBy}
-                onChange={(event) => setSortBy(event.target.value)}
+                onChange={(event) => {
+                  setSortBy(event.target.value);
+                  setPage(1);
+                }}
                 aria-label="Sort products"
               >
                 {sortOptions.map((option) => (
@@ -111,6 +105,35 @@ function ShopPage() {
                   </option>
                 ))}
               </select>
+            </label>
+          </div>
+
+          <div className="shop-price-filters">
+            <label>
+              <span>Minimum price</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={minPrice}
+                onChange={(event) => {
+                  setMinPrice(event.target.value);
+                  setPage(1);
+                }}
+              />
+            </label>
+            <label>
+              <span>Maximum price</span>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={maxPrice}
+                onChange={(event) => {
+                  setMaxPrice(event.target.value);
+                  setPage(1);
+                }}
+              />
             </label>
           </div>
 
@@ -123,7 +146,10 @@ function ShopPage() {
                   }`}
                   type="button"
                   key={category}
-                  onClick={() => setSelectedCategory(category)}
+                  onClick={() => {
+                    setSelectedCategory(category);
+                    setPage(1);
+                  }}
                 >
                   {category}
                 </button>
@@ -131,11 +157,17 @@ function ShopPage() {
             )}
           </div>
 
-          {!isLoading && !errorMessage && (
+          {!isLoading && !error && pagination && (
             <div className="shop-results-heading">
               <p>
-                Showing <strong>{filteredProducts.length}</strong> of{' '}
-                <strong>{catalog.length}</strong> products
+                Showing{' '}
+                <strong>
+                  {pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1}
+                  {pagination.total === 0
+                    ? ''
+                    : `–${Math.min(pagination.page * pagination.limit, pagination.total)}`}
+                </strong>{' '}
+                of <strong>{pagination.total}</strong> products
               </p>
             </div>
           )}
@@ -145,17 +177,17 @@ function ShopPage() {
               <span className="loading-spinner" aria-hidden="true" />
               <p>Loading products...</p>
             </div>
-          ) : errorMessage ? (
+          ) : error ? (
             <div className="shop-status shop-status--error" role="alert">
               <h2>We could not load the products</h2>
-              <p>{errorMessage}</p>
-              <button className="outline-button" type="button" onClick={loadProducts}>
+              <p>{error.message}</p>
+              <button className="outline-button" type="button" onClick={loadProductsAgain}>
                 Retry
               </button>
             </div>
-          ) : filteredProducts.length > 0 ? (
+          ) : products.length > 0 ? (
             <div className="shop-product-grid">
-              {filteredProducts.map((product) => (
+              {products.map((product) => (
                 <ProductCard key={product.id} product={product} showDetails />
               ))}
             </div>
@@ -169,12 +201,39 @@ function ShopPage() {
                 type="button"
                 onClick={() => {
                   setSearchTerm('');
+                  setAppliedSearch('');
                   setSelectedCategory('All');
+                  setMinPrice('');
+                  setMaxPrice('');
+                  setSortBy('featured');
+                  setPage(1);
                 }}
               >
                 Clear Filters
               </button>
             </div>
+          )}
+
+          {!isLoading && !error && pagination?.totalPages > 1 && (
+            <nav className="shop-pagination" aria-label="Product pages">
+              <button
+                className="outline-button"
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((currentPage) => currentPage - 1)}
+              >
+                Previous
+              </button>
+              <span>Page {pagination.page} of {pagination.totalPages}</span>
+              <button
+                className="outline-button"
+                type="button"
+                disabled={page >= pagination.totalPages}
+                onClick={() => setPage((currentPage) => currentPage + 1)}
+              >
+                Next
+              </button>
+            </nav>
           )}
         </div>
       </section>

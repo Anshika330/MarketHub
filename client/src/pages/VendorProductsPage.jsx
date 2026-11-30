@@ -6,6 +6,7 @@ import {
   createProduct,
   deleteProduct,
   fetchProducts,
+  uploadProductImage,
   updateProduct,
 } from '../services/productApi';
 
@@ -29,29 +30,51 @@ function VendorProductsPage() {
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [errors, setErrors] = useState({});
+  const [imagePreview, setImagePreview] = useState('');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [isDraggingImage, setIsDraggingImage] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
   const [feedback, setFeedback] = useState('');
 
-  const loadProducts = useCallback(async () => {
+  const loadProducts = useCallback(async (signal) => {
     setIsLoading(true);
     setErrorMessage('');
 
     try {
-      const catalog = await fetchProducts();
-      setProducts(catalog.filter((product) => product.vendorId === currentUser.id));
+      const catalog = await fetchProducts({
+        query: { vendorId: currentUser.id },
+        ...(signal ? { signal } : {}),
+      });
+      if (signal?.aborted) {
+        return;
+      }
+      setProducts(catalog);
     } catch (error) {
-      setErrorMessage(error.message);
+      if (!signal?.aborted) {
+        setErrorMessage(error.message);
+      }
     } finally {
-      setIsLoading(false);
+      if (!signal?.aborted) {
+        setIsLoading(false);
+      }
     }
   }, [currentUser.id]);
 
   useEffect(() => {
-    loadProducts();
+    const controller = new AbortController();
+    loadProducts(controller.signal);
+    return () => controller.abort();
   }, [loadProducts]);
+
+  useEffect(() => () => {
+    if (imagePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(imagePreview);
+    }
+  }, [imagePreview]);
 
   const visibleProducts = useMemo(
     () =>
@@ -70,12 +93,14 @@ function VendorProductsPage() {
   const closeForm = () => {
     setIsFormOpen(false);
     setForm(emptyForm);
+    setImagePreview('');
     setEditingId(null);
     setErrors({});
   };
 
   const openForm = (product = null) => {
     setEditingId(product?.id || null);
+    setImagePreview(product?.image || '');
     setForm(
       product
         ? {
@@ -105,9 +130,9 @@ function VendorProductsPage() {
       nextErrors.stock = 'Stock must be a non-negative integer.';
     }
     if (!form.image.trim()) {
-      nextErrors.image = 'Enter an image URL.';
+      nextErrors.image = 'Upload a product image.';
     } else if (!/^https?:\/\/\S+$/i.test(form.image.trim())) {
-      nextErrors.image = 'Enter a valid image URL.';
+      nextErrors.image = 'The uploaded product image is invalid.';
     }
     return nextErrors;
   };
@@ -168,6 +193,53 @@ function VendorProductsPage() {
     }
   };
 
+  const handleImageFile = async (file) => {
+    if (!file || isSaving || isUploadingImage) {
+      return;
+    }
+
+    setIsUploadingImage(true);
+    setUploadProgress(0);
+    setErrorMessage('');
+    setFeedback('');
+    setErrors((currentErrors) => ({ ...currentErrors, image: '' }));
+    let previewUrl = '';
+    try {
+      previewUrl = URL.createObjectURL(file);
+      setImagePreview(previewUrl);
+      const uploadedImage = await uploadProductImage(file, setUploadProgress);
+      setForm((currentForm) => ({ ...currentForm, image: uploadedImage.url }));
+      setImagePreview(uploadedImage.url);
+      setFeedback('Image uploaded. Save the product to publish it.');
+    } catch (error) {
+      setImagePreview(form.image || '');
+      setErrorMessage(error.message);
+    } finally {
+      setIsUploadingImage(false);
+    }
+  };
+
+  const handleImageUpload = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    void handleImageFile(file);
+  };
+
+  const handleImageDragOver = (event) => {
+    event.preventDefault();
+    if (!isSaving && !isUploadingImage) {
+      setIsDraggingImage(true);
+    }
+  };
+
+  const handleImageDrop = (event) => {
+    event.preventDefault();
+    setIsDraggingImage(false);
+    if (!isSaving && !isUploadingImage) {
+      void handleImageFile(event.dataTransfer.files?.[0]);
+    }
+  };
+
   return (
     <VendorShell
       title="Manage products"
@@ -176,7 +248,7 @@ function VendorProductsPage() {
       <div className="vendor-toolbar">
         <label className="search-field">
           <span className="search-icon" aria-hidden="true">⌕</span>
-          <span className="sr-only">Search products</span>
+          <span className="visually-hidden">Search products</span>
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -218,7 +290,6 @@ function VendorProductsPage() {
               ['name', 'Product name', 'text'],
               ['price', 'Price (₹)', 'number'],
               ['stock', 'Stock quantity', 'number'],
-              ['image', 'Product image URL', 'url'],
             ].map(([field, label, type]) => (
               <label className="form-field" key={field}>
                 <span>{label}</span>
@@ -253,12 +324,67 @@ function VendorProductsPage() {
                 <small className="field-error">{errors.description}</small>
               )}
             </label>
+            <div className="form-field form-field--wide">
+              <div
+                className={`vendor-image-upload${isDraggingImage ? ' vendor-image-upload--dragging' : ''}`}
+                onDragOver={handleImageDragOver}
+                onDragLeave={() => setIsDraggingImage(false)}
+                onDrop={handleImageDrop}
+                aria-disabled={isSaving || isUploadingImage}
+              >
+                <label className="vendor-image-upload__target" htmlFor="vendor-product-image">
+                  <input
+                    id="vendor-product-image"
+                    className="vendor-image-upload__input"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleImageUpload}
+                    disabled={isSaving || isUploadingImage}
+                    aria-describedby="vendor-image-guidance"
+                  />
+                  <svg
+                    className="vendor-image-upload__icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" />
+                    <path d="M5 14.5v3A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-3" />
+                  </svg>
+                  <strong>Upload Product Image</strong>
+                  <span id="vendor-image-guidance">JPG, PNG, WebP · Max 5 MB</span>
+                  <span className="vendor-image-upload__hint">Choose a file or drag it here</span>
+                </label>
+              </div>
+              {imagePreview && (
+                <div className="vendor-image-preview">
+                  <img
+                    src={imagePreview}
+                    alt={form.name.trim()
+                      ? `Product image preview for ${form.name.trim()}`
+                      : 'Product image preview'}
+                  />
+                  <span>{editingId ? 'Current product image' : 'Image preview'}</span>
+                </div>
+              )}
+              {isUploadingImage && (
+                <span className="image-upload-progress" role="status">
+                  Uploading image: {uploadProgress}%
+                  <progress value={uploadProgress} max="100" aria-label="Image upload progress" />
+                </span>
+              )}
+              {errors.image && <small className="field-error" role="alert">{errors.image}</small>}
+            </div>
           </div>
           <div className="vendor-form-actions">
-            <button className="primary-button" type="submit" disabled={isSaving}>
-              {isSaving ? 'Saving...' : editingId ? 'Save Changes' : 'Add Product'}
+            <button className="primary-button" type="submit" disabled={isSaving || isUploadingImage}>
+              {isSaving ? 'Saving...' : isUploadingImage ? 'Uploading image...' : editingId ? 'Save Changes' : 'Add Product'}
             </button>
-            <button className="outline-button" type="button" onClick={closeForm} disabled={isSaving}>
+            <button className="outline-button" type="button" onClick={closeForm} disabled={isSaving || isUploadingImage}>
               Cancel
             </button>
           </div>

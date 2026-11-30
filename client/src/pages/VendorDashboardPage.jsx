@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import VendorShell from '../components/vendor/VendorShell';
 import { fetchProducts } from '../services/productApi';
 import { fetchVendorOrders, fetchVendorPayouts } from '../services/orderApi';
+import { useAsyncData } from '../hooks/useAsyncData';
 
 function formatPrice(price) {
   return `₹${price.toLocaleString('en-IN')}`;
@@ -11,26 +12,29 @@ function formatPrice(price) {
 
 function VendorDashboardPage() {
   const { currentUser } = useAuth();
-  const [products, setProducts] = useState([]);
-  const [orders, setOrders] = useState([]);
-  const [payouts, setPayouts] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState('');
-
-  useEffect(() => {
-    Promise.all([
-      fetchProducts(),
-      fetchVendorOrders(currentUser.id),
-      fetchVendorPayouts(currentUser.id),
-    ])
-      .then(([catalog, vendorOrders, payoutSummary]) => {
-        setProducts(catalog.filter((product) => product.vendorId === currentUser.id));
-        setOrders(vendorOrders);
-        setPayouts(payoutSummary);
-      })
-      .catch((error) => setErrorMessage(error.message))
-      .finally(() => setIsLoading(false));
+  const loadDashboard = useCallback(async (signal) => {
+    const [catalog, vendorOrders, payoutSummary] = await Promise.all([
+      fetchProducts({ signal }),
+      fetchVendorOrders(currentUser.id, { signal }),
+      fetchVendorPayouts(currentUser.id, { signal }),
+    ]);
+    return {
+      products: catalog.filter((product) => product.vendorId === currentUser.id),
+      orders: vendorOrders,
+      payouts: payoutSummary,
+    };
   }, [currentUser.id]);
+  const {
+    data: dashboard = { products: [], orders: [], payouts: null },
+    isLoading,
+    error,
+    retry,
+  } = useAsyncData(loadDashboard, {
+    products: [],
+    orders: [],
+    payouts: null,
+  });
+  const { products, orders, payouts } = dashboard;
 
   const vendorItems = orders.flatMap((order) => order.items);
   const grossSales = payouts?.grossSales || 0;
@@ -39,7 +43,7 @@ function VendorDashboardPage() {
 
   return (
     <VendorShell title={`Welcome, ${currentUser.name}.`} description="Keep an eye on your products, orders, and estimated shop performance.">
-      {errorMessage && <div className="save-error" role="alert"><p>{errorMessage}</p></div>}
+      {error && <div className="save-error" role="alert"><p>{error.message}</p><button className="outline-button" type="button" onClick={retry}>Retry</button></div>}
       {isLoading ? (
         <div className="shop-status" role="status"><span className="loading-spinner" /><p>Loading your shop performance...</p></div>
       ) : (

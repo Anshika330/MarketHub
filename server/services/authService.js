@@ -19,7 +19,18 @@ function verifyPassword(password, storedHash) {
 }
 
 function publicUser(user) {
-  const { passwordHash, ...safeUser } = user;
+  if (typeof user?.toPublicJSON === 'function') {
+    return user.toPublicJSON();
+  }
+
+  const plainUser = typeof user?.toObject === 'function' ? user.toObject() : user;
+  const safeUser = { ...plainUser };
+  delete safeUser.passwordHash;
+  delete safeUser._id;
+  delete safeUser.__v;
+  if (safeUser.registeredAt instanceof Date) {
+    safeUser.registeredAt = safeUser.registeredAt.toISOString();
+  }
   return safeUser;
 }
 

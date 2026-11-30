@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { fetchOrder } from '../services/orderApi';
+import { useAsyncData } from '../hooks/useAsyncData';
 
 function formatPrice(price) {
   return `₹${price.toLocaleString('en-IN')}`;
@@ -16,16 +17,8 @@ function formatDate(date) {
 
 function OrderConfirmationPage() {
   const { orderId } = useParams();
-  const [order, setOrder] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState('');
-
-  useEffect(() => {
-    fetchOrder(orderId)
-      .then(setOrder)
-      .catch((error) => setErrorMessage(error.message))
-      .finally(() => setIsLoading(false));
-  }, [orderId]);
+  const loadOrder = useCallback((signal) => fetchOrder(orderId, { signal }), [orderId]);
+  const { data: order, isLoading, error, retry } = useAsyncData(loadOrder);
 
   if (isLoading) {
     return <div className="shop-status" role="status"><span className="loading-spinner" /><p>Loading order confirmation...</p></div>;
@@ -35,7 +28,8 @@ function OrderConfirmationPage() {
       <section className="product-not-found container">
         <p className="eyebrow">MarketHub</p>
         <h1>Order not found</h1>
-        <p>{errorMessage || 'This confirmation may have expired or is no longer available.'}</p>
+        <p>{error?.message || 'This confirmation may have expired or is no longer available.'}</p>
+        {error && <button className="outline-button" type="button" onClick={retry}>Retry</button>}
         <Link className="outline-button" to="/shop">Continue Shopping</Link>
       </section>
     );

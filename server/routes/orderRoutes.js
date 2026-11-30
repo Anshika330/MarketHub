@@ -1,9 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
-import { orders } from '../data/orders.js';
-import { products } from '../data/products.js';
-import { createVendorPayouts, getVendorPayoutRecords } from '../services/payoutService.js';
-import { writeJsonFile } from '../utils/jsonStorage.js';
+import {
+  createOrder,
+  findOrderById,
+  getAdminOrderSummary,
+  listOrdersByCustomerId,
+  listOrdersByVendorId,
+  saveOrder,
+  toOrderObject,
+} from '../repositories/orderRepository.js';
+import { findProductById } from '../repositories/productRepository.js';
+import { createVendorPayouts } from '../services/payoutService.js';
 import { authenticate, authorize, requireVerifiedVendor } from '../middleware/authMiddleware.js';
 
 const orderRoutes = Router();
@@ -58,7 +65,7 @@ function orderForVendor(order, vendorId) {
   };
 }
 
-orderRoutes.post('/', authenticate, authorize('Customer'), (req, res) => {
+orderRoutes.post('/', authenticate, authorize('Customer'), async (req, res) => {
   const errors = validateCreateOrder(req.body);
   const errorResponse = validationError(errors);
   if (errorResponse) {
@@ -67,7 +74,8 @@ orderRoutes.post('/', authenticate, authorize('Customer'), (req, res) => {
 
   const orderItems = [];
   for (const requestedItem of req.body.items) {
-    const product = products.find((entry) => entry.id === requestedItem.productId);
+    const productRecord = await findProductById(requestedItem.productId);
+    const product = productRecord && productRecord.toObject();
     if (!product) {
       return res.status(400).json({
         success: false,
@@ -88,7 +96,7 @@ orderRoutes.post('/', authenticate, authorize('Customer'), (req, res) => {
   }
 
   const subtotal = orderItems.reduce((total, item) => total + item.subtotal, 0);
-  const order = {
+  const order = await createOrder({
     orderId: `MH-${Date.now().toString(36).toUpperCase()}-${randomUUID()
       .slice(0, 4)
       .toUpperCase()}`,
@@ -107,15 +115,13 @@ orderRoutes.post('/', authenticate, authorize('Customer'), (req, res) => {
       paidAt: null,
     },
     vendorPayouts: createVendorPayouts(orderItems),
-  };
+  });
 
-  orders.unshift(order);
-  writeJsonFile('orders.json', orders);
   return res.status(201).json({ success: true, data: order });
 });
 
-orderRoutes.post('/:orderId/payment', authenticate, authorize('Customer'), (req, res) => {
-  const order = orders.find((entry) => entry.orderId === req.params.orderId);
+orderRoutes.post('/:orderId/payment', authenticate, authorize('Customer'), async (req, res) => {
+  const order = await findOrderById(req.params.orderId);
   if (!order) {
     return res.status(404).json({ success: false, message: 'Order not found.' });
   }
@@ -132,7 +138,7 @@ orderRoutes.post('/:orderId/payment', authenticate, authorize('Customer'), (req,
     return res.json({
       success: true,
       message: 'Demo payment was already completed.',
-      data: order,
+      data: toOrderObject(order),
     });
   }
 
@@ -142,62 +148,61 @@ orderRoutes.post('/:orderId/payment', authenticate, authorize('Customer'), (req,
     transactionId: `DEMO-TXN-${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`,
     paidAt: new Date().toISOString(),
   };
-  writeJsonFile('orders.json', orders);
+  const updatedOrder = await saveOrder(order);
 
   return res.json({
     success: true,
     message: 'Demo payment completed. No real money was charged.',
-    data: order,
+    data: updatedOrder,
   });
 });
 
-orderRoutes.get('/admin/summary', authenticate, authorize('Admin'), (req, res) => {
-  const totalOrderValue = orders.reduce(
-    (total, order) => total + (Number.isFinite(order.total) ? order.total : 0),
-    0,
-  );
+orderRoutes.get('/admin/summary', authenticate, authorize('Admin'), async (req, res) => {
+  const summary = await getAdminOrderSummary();
 
   return res.json({
     success: true,
     data: {
-      totalOrders: orders.length,
-      totalOrderValue,
+      ...summary,
       includesCancelledOrders: true,
     },
   });
 });
 
-orderRoutes.get('/customer/:customerId', authenticate, (req, res) => {
+orderRoutes.get('/customer/:customerId', authenticate, async (req, res) => {
   if (req.user.role !== 'Admin' && req.user.id !== req.params.customerId) {
     return res.status(403).json({ success: false, message: 'You can only view your own orders.' });
   }
-  const customerOrders = orders.filter((order) => order.customerId === req.params.customerId);
+  const customerOrders = await listOrdersByCustomerId(req.params.customerId);
   return res.json({ success: true, data: customerOrders, count: customerOrders.length });
 });
 
-orderRoutes.get('/vendor/:vendorId', authenticate, (req, res, next) => {
-  if (req.user.role !== 'Admin' && (req.user.role !== 'Vendor' || req.user.id !== req.params.vendorId)) {
-    return res.status(403).json({ success: false, message: 'You can only view your own vendor orders.' });
-  }
-  if (req.user.role === 'Vendor') {
-    return requireVerifiedVendor(req, res, () => {
-      const vendorOrders = orders
-        .map((order) => orderForVendor(order, req.user.id))
-        .filter((order) => order.items.length > 0);
-      return res.json({ success: true, data: vendorOrders, count: vendorOrders.length });
-    });
-  }
-  const vendorOrders = orders
-    .map((order) => orderForVendor(order, req.params.vendorId))
-    .filter((order) => order.items.length > 0);
-  return res.json({ success: true, data: vendorOrders, count: vendorOrders.length });
-});
+orderRoutes.get(
+  '/vendor/:vendorId',
+  authenticate,
+  (req, res, next) => {
+    if (req.user.role !== 'Admin' && (req.user.role !== 'Vendor' || req.user.id !== req.params.vendorId)) {
+      return res.status(403).json({ success: false, message: 'You can only view your own vendor orders.' });
+    }
+    if (req.user.role === 'Vendor') {
+      return requireVerifiedVendor(req, res, next);
+    }
+    return next();
+  },
+  async (req, res) => {
+    const vendorId = req.user.role === 'Vendor' ? req.user.id : req.params.vendorId;
+    const orders = await listOrdersByVendorId(vendorId);
+    const vendorOrders = orders.map((order) => orderForVendor(order, vendorId));
+    return res.json({ success: true, data: vendorOrders, count: vendorOrders.length });
+  },
+);
 
-orderRoutes.get('/:orderId', authenticate, (req, res) => {
-  const order = orders.find((entry) => entry.orderId === req.params.orderId);
-  if (!order) {
+orderRoutes.get('/:orderId', authenticate, async (req, res) => {
+  const orderDocument = await findOrderById(req.params.orderId);
+  if (!orderDocument) {
     return res.status(404).json({ success: false, message: 'Order not found.' });
   }
+  const order = toOrderObject(orderDocument);
   if (req.user.role === 'Customer') {
     if (order.customerId !== req.user.id) {
       return res.status(403).json({ success: false, message: 'You can only view your own orders.' });
@@ -221,43 +226,45 @@ orderRoutes.patch(
   authenticate,
   authorize('Vendor', 'Admin'),
   (req, res, next) => (req.user.role === 'Vendor' ? requireVerifiedVendor(req, res, next) : next()),
-  (req, res) => {
-  const { status } = req.body || {};
-  if (!allowedStatuses.has(status)) {
-    return res.status(400).json({
-      success: false,
-      message: 'Invalid order status.',
-      errors: { status: 'Use Placed, Processing, Shipped, Delivered, or Cancelled.' },
-    });
-  }
-
-  const order = orders.find((entry) => entry.orderId === req.params.orderId);
-  if (!order) {
-    return res.status(404).json({ success: false, message: 'Order not found.' });
-  }
-  if (req.user.role === 'Vendor') {
-    if (!order.items.some((item) => item.vendorId === req.user.id)) {
-      return res.status(403).json({ success: false, message: 'You can only update your vendor orders.' });
-    }
-    if (order.items.some((item) => item.vendorId !== req.user.id)) {
-      return res.status(409).json({
+  async (req, res) => {
+    const { status } = req.body || {};
+    if (!allowedStatuses.has(status)) {
+      return res.status(400).json({
         success: false,
-        message: 'Orders containing items from multiple vendors cannot be updated by a vendor.',
+        message: 'Invalid order status.',
+        errors: { status: 'Use Placed, Processing, Shipped, Delivered, or Cancelled.' },
       });
     }
-  }
 
-  order.status = status;
-  if (status === 'Cancelled') {
-    order.vendorPayouts = (order.vendorPayouts || []).map((payout) => ({
-      ...payout,
-      status: payout.status === 'Paid' ? 'Paid' : 'Cancelled',
-    }));
-  }
-  writeJsonFile('orders.json', orders);
+    const order = await findOrderById(req.params.orderId);
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found.' });
+    }
+    if (req.user.role === 'Vendor') {
+      if (!order.items.some((item) => item.vendorId === req.user.id)) {
+        return res.status(403).json({ success: false, message: 'You can only update your vendor orders.' });
+      }
+      if (order.items.some((item) => item.vendorId !== req.user.id)) {
+        return res.status(409).json({
+          success: false,
+          message: 'Orders containing items from multiple vendors cannot be updated by a vendor.',
+        });
+      }
+    }
+
+    order.status = status;
+    if (status === 'Cancelled') {
+      if (!order.vendorPayouts) {
+        order.vendorPayouts = [];
+      }
+      for (const payout of order.vendorPayouts) {
+        payout.status = payout.status === 'Paid' ? 'Paid' : 'Cancelled';
+      }
+    }
+    const updatedOrder = await saveOrder(order);
     return res.json({
       success: true,
-      data: req.user.role === 'Vendor' ? orderForVendor(order, req.user.id) : order,
+      data: req.user.role === 'Vendor' ? orderForVendor(updatedOrder, req.user.id) : updatedOrder,
     });
   },
 );

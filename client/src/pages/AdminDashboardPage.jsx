@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AdminShell from '../components/admin/AdminShell';
 import { useAuth } from '../context/AuthContext';
-import { getCatalog } from '../services/productStorage';
+import { fetchProducts } from '../services/productApi';
 import { fetchAdminOrderSummary, fetchAllPayouts, updatePayoutStatus } from '../services/orderApi';
 
 function formatPrice(price) {
@@ -19,11 +19,29 @@ function AdminDashboardPage() {
   const [orderSummary, setOrderSummary] = useState(null);
   const [orderSummaryLoading, setOrderSummaryLoading] = useState(true);
   const [orderSummaryError, setOrderSummaryError] = useState('');
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState('');
+  const [products, setProducts] = useState([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState('');
+
+  const loadUsers = useCallback(async () => {
+    setUsersLoading(true);
+    setUsersError('');
+    try {
+      setUsers(await getUsers());
+    } catch {
+      setUsersError('User data could not be loaded.');
+    } finally {
+      setUsersLoading(false);
+    }
+  }, [getUsers]);
+
   useEffect(() => {
-    getUsers().then(setUsers);
-  }, []);
+    loadUsers();
+  }, [loadUsers]);
+
   const vendors = users.filter((user) => user.role === 'Vendor');
-  const products = getCatalog();
 
   const loadOrderSummary = useCallback(async () => {
     setOrderSummaryLoading(true);
@@ -34,6 +52,18 @@ function AdminDashboardPage() {
       setOrderSummaryError(error.message);
     } finally {
       setOrderSummaryLoading(false);
+    }
+  }, []);
+
+  const loadProducts = useCallback(async () => {
+    setProductsLoading(true);
+    setProductsError('');
+    try {
+      setProducts(await fetchProducts());
+    } catch (error) {
+      setProductsError(error.message);
+    } finally {
+      setProductsLoading(false);
     }
   }, []);
 
@@ -57,6 +87,10 @@ function AdminDashboardPage() {
     loadOrderSummary();
   }, [loadOrderSummary]);
 
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
+
   const markPayoutPaid = async (payout) => {
     setPayoutError('');
     setPayoutFeedback('');
@@ -70,11 +104,15 @@ function AdminDashboardPage() {
   };
 
   const stats = [
-    ['Registered users', users.length, 'Customers, vendors, and admins'],
-    ['Total vendors', vendors.length, 'All vendor applications'],
-    ['Pending applications', vendors.filter((vendor) => (vendor.status || 'Pending') === 'Pending').length, 'Awaiting review'],
-    ['Approved vendors', vendors.filter((vendor) => vendor.status === 'Verified').length, 'Verified sellers'],
-    ['Total products', products.length, 'Customer catalogue'],
+    ['Registered users', usersLoading ? '—' : usersError ? 'Unavailable' : users.length, 'Customers, vendors, and admins'],
+    ['Total vendors', usersLoading ? '—' : usersError ? 'Unavailable' : vendors.length, 'All vendor applications'],
+    ['Pending applications', usersLoading ? '—' : usersError ? 'Unavailable' : vendors.filter((vendor) => (vendor.status || 'Pending') === 'Pending').length, 'Awaiting review'],
+    ['Approved vendors', usersLoading ? '—' : usersError ? 'Unavailable' : vendors.filter((vendor) => vendor.status === 'Verified').length, 'Verified sellers'],
+    [
+      'Total products',
+      productsLoading ? '—' : productsError ? 'Unavailable' : products.length,
+      'MongoDB-backed customer catalogue',
+    ],
     [
       'Total orders',
       orderSummaryLoading ? '—' : orderSummaryError ? 'Unavailable' : orderSummary.totalOrders,
@@ -121,6 +159,18 @@ function AdminDashboardPage() {
         <div className="save-error" role="alert">
           <p>Order metrics could not be loaded: {orderSummaryError}</p>
           <button className="outline-button" type="button" onClick={loadOrderSummary}>Retry</button>
+        </div>
+      )}
+      {usersError && (
+        <div className="save-error" role="alert">
+          <p>{usersError}</p>
+          <button className="outline-button" type="button" onClick={loadUsers}>Retry</button>
+        </div>
+      )}
+      {productsError && (
+        <div className="save-error" role="alert">
+          <p>Products could not be loaded: {productsError}</p>
+          <button className="outline-button" type="button" onClick={loadProducts}>Retry</button>
         </div>
       )}
       <section className="admin-payout-section">
