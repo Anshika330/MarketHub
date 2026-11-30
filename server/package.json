@@ -7,11 +7,14 @@
   "main": "server.js",
   "scripts": {
     "dev": "nodemon server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test ./tests/*.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "mongoose": "^9.13.1",
+    "multer": "^2.5.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.10"

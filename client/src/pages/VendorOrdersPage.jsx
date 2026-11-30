@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import VendorShell from '../components/vendor/VendorShell';
 import { useAuth } from '../context/AuthContext';
 import { fetchVendorOrders, updateOrderStatus } from '../services/orderApi';
+import { useAsyncData } from '../hooks/useAsyncData';
 
 const orderStatuses = ['Placed', 'Processing', 'Shipped', 'Delivered'];
 
@@ -11,41 +12,28 @@ function formatPrice(price) {
 
 function VendorOrdersPage() {
   const { currentUser } = useAuth();
-  const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [actionError, setActionError] = useState('');
   const [savingOrderId, setSavingOrderId] = useState('');
 
-  const loadOrders = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMessage('');
-    try {
-      setOrders(await fetchVendorOrders(currentUser.id));
-    } catch (error) {
-      setErrorMessage(error.message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [currentUser.id]);
-
-  useEffect(() => {
-    loadOrders();
-  }, [loadOrders]);
+  const loadOrders = useCallback(
+    (signal) => fetchVendorOrders(currentUser.id, { signal }),
+    [currentUser.id],
+  );
+  const {
+    data: orders = [],
+    isLoading,
+    error: loadError,
+    retry: loadOrdersAgain,
+  } = useAsyncData(loadOrders, []);
 
   const handleStatusChange = async (orderId, status) => {
     setSavingOrderId(orderId);
-    setErrorMessage('');
+    setActionError('');
     try {
-      const updatedOrder = await updateOrderStatus(orderId, status);
-      setOrders((currentOrders) =>
-        currentOrders.map((order) =>
-          order.orderId === updatedOrder.orderId
-            ? { ...order, status: updatedOrder.status }
-            : order,
-        ),
-      );
+      await updateOrderStatus(orderId, status);
+      loadOrdersAgain();
     } catch (error) {
-      setErrorMessage(error.message);
+      setActionError(error.message);
     } finally {
       setSavingOrderId('');
     }
@@ -53,10 +41,10 @@ function VendorOrdersPage() {
 
   return (
     <VendorShell title="Vendor orders" description="Review and fulfil orders that contain your products.">
-      {errorMessage && (
+      {(loadError || actionError) && (
         <div className="save-error" role="alert">
-          <p>{errorMessage}</p>
-          <button className="outline-button" type="button" onClick={loadOrders}>Retry</button>
+          <p>{actionError || loadError.message}</p>
+          {loadError && <button className="outline-button" type="button" onClick={loadOrdersAgain}>Retry</button>}
         </div>
       )}
       {isLoading ? (

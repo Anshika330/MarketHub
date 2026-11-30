@@ -56,18 +56,22 @@ function SignupPage() {
     }
 
     setIsSubmitting(true);
-    const result = await signup(form);
-    setIsSubmitting(false);
+    try {
+      const result = await signup(form);
+      if (!result.success) {
+        setFormError(result.error);
+        return;
+      }
 
-    if (!result.success) {
-      setFormError(result.error);
-      return;
+      navigate('/login', {
+        replace: true,
+        state: { message: 'Account created. Log in with your demo credentials.' },
+      });
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to create an account. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
-
-    navigate('/login', {
-      replace: true,
-      state: { message: 'Account created. Log in with your demo credentials.' },
-    });
   };
 
   return (

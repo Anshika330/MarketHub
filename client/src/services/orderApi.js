@@ -1,5 +1,5 @@
 const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'
+  import.meta.env.VITE_API_BASE_URL || '/api'
 ).replace(/\/+$/, '');
 const TOKEN_KEY = 'markethub-auth-token';
 
@@ -15,6 +15,10 @@ async function request(endpoint, options = {}) {
       },
     });
   } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw error;
+    }
+
     console.error('MarketHub order API request failed:', {
       endpoint,
       message: error instanceof Error ? error.message : 'Network request failed',
@@ -51,18 +55,18 @@ async function payOrder(orderId) {
   return payload.data;
 }
 
-async function fetchCustomerOrders(customerId) {
-  const payload = await request(`/orders/customer/${encodeURIComponent(customerId)}`);
+async function fetchCustomerOrders(customerId, options) {
+  const payload = await request(`/orders/customer/${encodeURIComponent(customerId)}`, options);
   return payload.data;
 }
 
-async function fetchVendorOrders(vendorId) {
-  const payload = await request(`/orders/vendor/${encodeURIComponent(vendorId)}`);
+async function fetchVendorOrders(vendorId, options) {
+  const payload = await request(`/orders/vendor/${encodeURIComponent(vendorId)}`, options);
   return payload.data;
 }
 
-async function fetchOrder(orderId) {
-  const payload = await request(`/orders/${encodeURIComponent(orderId)}`);
+async function fetchOrder(orderId, options) {
+  const payload = await request(`/orders/${encodeURIComponent(orderId)}`, options);
   return payload.data;
 }
 
@@ -74,8 +78,8 @@ async function updateOrderStatus(orderId, status) {
   return payload.data;
 }
 
-async function fetchVendorPayouts(vendorId) {
-  const payload = await request(`/payouts/vendor/${encodeURIComponent(vendorId)}`);
+async function fetchVendorPayouts(vendorId, options) {
+  const payload = await request(`/payouts/vendor/${encodeURIComponent(vendorId)}`, options);
   return payload.data;
 }
 
@@ -84,8 +88,8 @@ async function fetchAllPayouts() {
   return payload.data;
 }
 
-async function fetchAdminOrderSummary() {
-  const payload = await request('/orders/admin/summary');
+async function fetchAdminOrderSummary(options) {
+  const payload = await request('/orders/admin/summary', options);
   return payload.data;
 }
 

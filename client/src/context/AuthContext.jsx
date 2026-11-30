@@ -1,5 +1,13 @@
-import { createContext, useContext, useEffect, useState } from 'react';
-import { fetchMe, fetchUsers, login as loginRequest, signup as signupRequest, TOKEN_KEY, updateUserStatus } from '../services/authApi';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  fetchMe,
+  fetchUsers,
+  login as loginRequest,
+  signup as signupRequest,
+  TOKEN_KEY,
+  updateUserStatus,
+  uploadProfileImage as uploadProfileImageRequest,
+} from '../services/authApi';
 
 const SESSION_STORAGE_KEY = 'markethub-demo-session';
 const AuthContext = createContext(null);
@@ -14,12 +22,33 @@ function readSession() {
 
 function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(readSession);
+  const refreshSession = useCallback(async (signal) => {
+    try {
+      const user = await fetchMe(signal ? { signal } : undefined);
+      if (signal?.aborted) {
+        return null;
+      }
+      setCurrentUser(user);
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
+      return user;
+    } catch {
+      if (signal?.aborted) {
+        return null;
+      }
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      setCurrentUser(null);
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     if (localStorage.getItem(TOKEN_KEY)) {
-      refreshSession();
+      const controller = new AbortController();
+      refreshSession(controller.signal);
+      return () => controller.abort();
     }
-  }, []);
+  }, [refreshSession]);
 
   const signup = async ({ name, email, password, role }) => {
     try {
@@ -42,12 +71,8 @@ function AuthProvider({ children }) {
     }
   };
 
-  const getUsers = async () => {
-    try {
-      return await fetchUsers();
-    } catch {
-      return [];
-    }
+  const getUsers = async (signal) => {
+    return fetchUsers(signal ? { signal } : undefined);
   };
 
   const getUserById = (userId) => (currentUser?.id === userId ? currentUser : null);
@@ -65,18 +90,16 @@ function AuthProvider({ children }) {
     }
   };
 
-  const refreshSession = async () => {
-    try {
-      const user = await fetchMe();
-      setCurrentUser(user);
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
-      return user;
-    } catch {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-      setCurrentUser(null);
+  const updateProfilePicture = async (file) => {
+    const requestToken = localStorage.getItem(TOKEN_KEY);
+    const updatedUser = await uploadProfileImageRequest(file);
+    if (!requestToken || localStorage.getItem(TOKEN_KEY) !== requestToken) {
       return null;
     }
+
+    setCurrentUser(updatedUser);
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedUser));
+    return updatedUser;
   };
 
   const logout = () => {
@@ -86,7 +109,17 @@ function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ currentUser, login, signup, logout, getUsers, getUserById, updateVendorStatus, refreshSession }}>
+    <AuthContext.Provider value={{
+      currentUser,
+      login,
+      signup,
+      logout,
+      getUsers,
+      getUserById,
+      updateVendorStatus,
+      updateProfilePicture,
+      refreshSession,
+    }}>
       {children}
     </AuthContext.Provider>
   );

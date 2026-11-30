@@ -12,13 +12,20 @@ function AdminVendorsPage() {
   const { getUsers, updateVendorStatus } = useAuth();
   const [vendors, setVendors] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [feedback, setFeedback] = useState('');
 
   const loadVendors = async () => {
     setLoading(true);
-    const users = await getUsers();
-    setVendors(users.filter((user) => user.role === 'Vendor'));
-    setLoading(false);
+    setLoadError('');
+    try {
+      const users = await getUsers();
+      setVendors(users.filter((user) => user.role === 'Vendor'));
+    } catch {
+      setLoadError('Vendor applications could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { loadVendors(); }, []);
@@ -44,12 +51,18 @@ function AdminVendorsPage() {
     >
       {feedback && <p className="admin-feedback">{feedback}</p>}
       {loading && <p className="shop-status">Loading vendor applications...</p>}
-      {vendors.length === 0 ? (
+      {loadError && (
+        <div className="save-error" role="alert">
+          <p>{loadError}</p>
+          <button className="outline-button" type="button" onClick={loadVendors}>Retry</button>
+        </div>
+      )}
+      {!loading && !loadError && vendors.length === 0 ? (
         <div className="admin-empty-state">
           <h2>No vendor applications yet</h2>
           <p>New Vendor signups will appear here for review.</p>
         </div>
-      ) : (
+      ) : !loading && !loadError ? (
         <div className="admin-vendor-table-wrap">
           <table className="admin-vendor-table">
             <thead>
@@ -100,10 +113,10 @@ function AdminVendorsPage() {
             </tbody>
           </table>
         </div>
-      )}
+      ) : null}
       <p className="admin-disclaimer">
-        Vendor status is persisted in localStorage for this demo. Backend
-        authorization must enforce these decisions in production.
+        Vendor status is persisted by the backend. Changes take effect on
+        subsequent authenticated requests.
       </p>
     </AdminShell>
   );

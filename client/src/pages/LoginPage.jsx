@@ -43,19 +43,23 @@ function LoginPage() {
     }
 
     setIsSubmitting(true);
-    const result = await login(form.email, form.password);
-    setIsSubmitting(false);
+    try {
+      const result = await login(form.email, form.password);
+      if (!result.success) {
+        setFormError(result.error);
+        return;
+      }
 
-    if (!result.success) {
-      setFormError(result.error);
-      return;
+      const destination =
+        result.user.role === 'Vendor'
+          ? '/vendor/dashboard'
+          : location.state?.from || '/shop';
+      navigate(destination, { replace: true });
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to log in. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const destination =
-      result.user.role === 'Vendor'
-        ? '/vendor/dashboard'
-        : location.state?.from || '/shop';
-    navigate(destination, { replace: true });
   };
 
   return (
@@ -66,7 +70,7 @@ function LoginPage() {
           <h1>Good to see you again.</h1>
           <p>Sign in to keep discovering thoughtful products from MarketHub sellers.</p>
         </div>
-        <form className="auth-card" onSubmit={handleSubmit} noValidate>
+        <form className="auth-card" onSubmit={handleSubmit} noValidate autoComplete="off">
           <div className="auth-card-heading">
             <h2>Log in</h2>
             <p>Use your demo account credentials.</p>
@@ -79,7 +83,7 @@ function LoginPage() {
             <input
               type="email"
               value={form.email}
-              autoComplete="email"
+              autoComplete="off"
               onChange={(event) => updateField('email', event.target.value)}
               aria-invalid={Boolean(errors.email)}
             />
@@ -91,7 +95,7 @@ function LoginPage() {
               <input
                 type={isPasswordVisible ? 'text' : 'password'}
                 value={form.password}
-                autoComplete="current-password"
+                autoComplete="off"
                 onChange={(event) => updateField('password', event.target.value)}
                 aria-invalid={Boolean(errors.password)}
               />

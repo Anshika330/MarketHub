@@ -1,44 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { fetchProductById } from '../services/productApi';
+import { useAsyncData } from '../hooks/useAsyncData';
 
 function ProductDetailsPage() {
   const { id } = useParams();
-  const [product, setProduct] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState('');
+  const loadProduct = useCallback(
+    (signal) => fetchProductById(id, { signal }),
+    [id],
+  );
+  const {
+    data: product,
+    isLoading,
+    error,
+  } = useAsyncData(loadProduct);
   const { addToCart } = useCart();
   const [isAdded, setIsAdded] = useState(false);
-
-  useEffect(() => {
-    let isCurrentRequest = true;
-
-    setIsLoading(true);
-    setErrorMessage('');
-    setProduct(null);
-
-    fetchProductById(id)
-      .then((loadedProduct) => {
-        if (isCurrentRequest) {
-          setProduct(loadedProduct);
-        }
-      })
-      .catch((error) => {
-        if (isCurrentRequest) {
-          setErrorMessage(error.message);
-        }
-      })
-      .finally(() => {
-        if (isCurrentRequest) {
-          setIsLoading(false);
-        }
-      });
-
-    return () => {
-      isCurrentRequest = false;
-    };
-  }, [id]);
 
   if (isLoading) {
     return (
@@ -49,12 +27,12 @@ function ProductDetailsPage() {
     );
   }
 
-  if (errorMessage || !product) {
+  if (error || !product) {
     return (
       <section className="product-status container" role="alert">
         <p className="eyebrow">MarketHub</p>
-        <h1>{errorMessage ? 'Unable to load product' : 'Product not found'}</h1>
-        <p>{errorMessage || 'We could not find the product you were looking for.'}</p>
+        <h1>{error ? 'Unable to load product' : 'Product not found'}</h1>
+        <p>{error?.message || 'We could not find the product you were looking for.'}</p>
         <Link className="outline-button" to="/shop">
           Back to Shop
         </Link>

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import ProductCard from './ProductCard';
 import { categories } from '../../constants/homeData';
 import { fetchProducts } from '../../services/productApi';
+import { useAsyncData } from '../../hooks/useAsyncData';
 
 const benefits = [
   {
@@ -23,33 +24,15 @@ const benefits = [
 ];
 
 function HomePage() {
-  const [featuredProducts, setFeaturedProducts] = useState([]);
-  const [isLoadingFeatured, setIsLoadingFeatured] = useState(true);
-
-  useEffect(() => {
-    let isCurrentRequest = true;
-
-    fetchProducts()
-      .then((products) => {
-        if (isCurrentRequest) {
-          setFeaturedProducts(products.slice(0, 6));
-        }
-      })
-      .catch(() => {
-        if (isCurrentRequest) {
-          setFeaturedProducts([]);
-        }
-      })
-      .finally(() => {
-        if (isCurrentRequest) {
-          setIsLoadingFeatured(false);
-        }
-      });
-
-    return () => {
-      isCurrentRequest = false;
-    };
-  }, []);
+  const loadFeaturedProducts = useCallback(
+    (signal) => fetchProducts({ signal }).then((products) => products.slice(0, 6)),
+    [],
+  );
+  const {
+    data: featuredProducts = [],
+    isLoading: isLoadingFeatured,
+    error: featuredProductsError,
+  } = useAsyncData(loadFeaturedProducts, []);
 
   return (
     <div className="home-page">
@@ -145,7 +128,11 @@ function HomePage() {
             </div>
           ) : (
             <div className="home-featured-status">
-              <p>Featured products are temporarily unavailable. Explore the shop to try again.</p>
+              <p>
+                {featuredProductsError
+                  ? 'Featured products are temporarily unavailable. Explore the shop to try again.'
+                  : 'No featured products are available right now.'}
+              </p>
             </div>
           )}
           <div className="centered-action">

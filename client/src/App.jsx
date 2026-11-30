@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import Layout from './components/layout/Layout';
 import HomePage from './components/home/HomePage';
 import CartPage from './pages/CartPage';
@@ -25,6 +25,17 @@ function PlaceholderPage({ title }) {
       <p className="eyebrow">MarketHub</p>
       <h1>{title}</h1>
       <p>This page is ready for future marketplace content.</p>
+    </section>
+  );
+}
+
+function NotFoundPage() {
+  return (
+    <section className="placeholder-page container">
+      <p className="eyebrow">MarketHub</p>
+      <h1>Page not found</h1>
+      <p>The page you requested does not exist.</p>
+      <Link className="outline-button" to="/">Return to MarketHub</Link>
     </section>
   );
 }
@@ -120,6 +131,7 @@ function App() {
                   <PlaceholderPage title="You do not have access to this page" />
                 }
               />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>
         </BrowserRouter>

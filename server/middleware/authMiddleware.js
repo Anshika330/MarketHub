@@ -1,12 +1,12 @@
-import { users } from '../data/users.js';
+import { findUserById } from '../repositories/userRepository.js';
 import { verifyToken } from '../services/authService.js';
 
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const token = req.headers.authorization?.startsWith('Bearer ')
     ? req.headers.authorization.slice(7)
     : '';
   const payload = verifyToken(token);
-  const user = payload && users.find((entry) => entry.id === payload.sub);
+  const user = payload ? await findUserById(payload.sub) : null;
   if (!user || user.role !== payload.role) {
     return res.status(401).json({ success: false, message: 'Authentication required.' });
   }

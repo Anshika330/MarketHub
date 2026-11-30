@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { fetchCustomerOrders } from '../services/orderApi';
+import { useAsyncData } from '../hooks/useAsyncData';
 
 function formatPrice(price) {
   return `₹${price.toLocaleString('en-IN')}`;
@@ -17,23 +18,18 @@ function formatDate(date) {
 
 function MyOrdersPage() {
   const { currentUser } = useAuth();
-  const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState('');
   const [expandedOrder, setExpandedOrder] = useState(null);
-
-  useEffect(() => {
-    fetchCustomerOrders(currentUser.id)
-      .then(setOrders)
-      .catch((error) => setErrorMessage(error.message))
-      .finally(() => setIsLoading(false));
-  }, [currentUser.id]);
+  const loadOrders = useCallback(
+    (signal) => fetchCustomerOrders(currentUser.id, { signal }),
+    [currentUser.id],
+  );
+  const { data: orders = [], isLoading, error, retry } = useAsyncData(loadOrders, []);
 
   if (isLoading) {
     return <div className="shop-status" role="status"><span className="loading-spinner" /><p>Loading your orders...</p></div>;
   }
-  if (errorMessage) {
-    return <div className="shop-status shop-status--error" role="alert"><h2>We could not load your orders</h2><p>{errorMessage}</p></div>;
+  if (error) {
+    return <div className="shop-status shop-status--error" role="alert"><h2>We could not load your orders</h2><p>{error.message}</p><button className="outline-button" type="button" onClick={retry}>Retry</button></div>;
   }
   if (orders.length === 0) {
     return (

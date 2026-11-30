@@ -1,9 +1,58 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+} from 'react';
 import { useAuth } from './AuthContext';
 import { getCatalog } from '../services/productStorage';
 
 const CART_STORAGE_KEY = 'markethub-cart';
 const CartContext = createContext(null);
+
+function cartReducer(state, action) {
+  if (action.type === 'restore') {
+    return { key: action.key, items: action.items };
+  }
+
+  const items = state.key === action.key ? state.items : action.currentItems;
+
+  switch (action.type) {
+    case 'add': {
+      const existingItem = items.find((item) => item.productId === action.product.id);
+      return {
+        key: action.key,
+        items: existingItem
+          ? items.map((item) =>
+              item.productId === action.product.id
+                ? { ...item, quantity: item.quantity + 1, product: action.product }
+                : item,
+            )
+          : [...items, { productId: action.product.id, quantity: 1, product: action.product }],
+      };
+    }
+    case 'update-quantity':
+      return {
+        key: action.key,
+        items: items.map((item) =>
+          item.productId === action.productId
+            ? { ...item, quantity: Math.max(1, action.quantity) }
+            : item,
+        ),
+      };
+    case 'remove':
+      return {
+        key: action.key,
+        items: items.filter((item) => item.productId !== action.productId),
+      };
+    case 'clear':
+      return { key: action.key, items: [] };
+    default:
+      return state;
+  }
+}
 
 function storageKeyForUser(user) {
   return user?.id ? `${CART_STORAGE_KEY}:${user.role}:${user.id}` : `${CART_STORAGE_KEY}:guest`;
@@ -40,17 +89,16 @@ function readStoredCart(storageKey) {
 function CartProvider({ children }) {
   const { currentUser } = useAuth();
   const cartStorageKey = storageKeyForUser(currentUser);
-  const [storedCart, setStoredCart] = useState(() => ({
-    key: cartStorageKey,
-    items: readStoredCart(cartStorageKey),
+  const [storedCart, dispatch] = useReducer(cartReducer, cartStorageKey, (key) => ({
+    key,
+    items: readStoredCart(key),
   }));
 
   useEffect(() => {
-    setStoredCart({
-      key: cartStorageKey,
-      items: readStoredCart(cartStorageKey),
-    });
-  }, [cartStorageKey]);
+    if (storedCart.key !== cartStorageKey) {
+      dispatch({ type: 'restore', key: cartStorageKey, items: readStoredCart(cartStorageKey) });
+    }
+  }, [cartStorageKey, storedCart.key]);
 
   const cartItems = storedCart.key === cartStorageKey ? storedCart.items : [];
 
@@ -66,53 +114,25 @@ function CartProvider({ children }) {
     }
   }, [cartStorageKey, storedCart]);
 
-  const updateCartItems = (update) => {
-    setStoredCart((currentCart) => {
-      const currentItems = currentCart.key === cartStorageKey
-        ? currentCart.items
-        : readStoredCart(cartStorageKey);
-      return {
-        key: cartStorageKey,
-        items: update(currentItems),
-      };
-    });
-  };
+  const currentItems = storedCart.key === cartStorageKey
+    ? storedCart.items
+    : readStoredCart(cartStorageKey);
 
-  const addToCart = (product) => {
-    updateCartItems((currentItems) => {
-      const existingItem = currentItems.find((item) => item.productId === product.id);
+  const addToCart = useCallback((product) => {
+    dispatch({ type: 'add', key: cartStorageKey, currentItems, product });
+  }, [cartStorageKey, currentItems]);
 
-      if (existingItem) {
-        return currentItems.map((item) =>
-          item.productId === product.id
-            ? { ...item, quantity: item.quantity + 1, product }
-            : item,
-        );
-      }
+  const updateQuantity = useCallback((productId, quantity) => {
+    dispatch({ type: 'update-quantity', key: cartStorageKey, currentItems, productId, quantity });
+  }, [cartStorageKey, currentItems]);
 
-      return [...currentItems, { productId: product.id, quantity: 1, product }];
-    });
-  };
+  const removeFromCart = useCallback((productId) => {
+    dispatch({ type: 'remove', key: cartStorageKey, currentItems, productId });
+  }, [cartStorageKey, currentItems]);
 
-  const updateQuantity = (productId, quantity) => {
-    updateCartItems((currentItems) =>
-      currentItems.map((item) =>
-        item.productId === productId
-          ? { ...item, quantity: Math.max(1, quantity) }
-          : item,
-      ),
-    );
-  };
-
-  const removeFromCart = (productId) => {
-    updateCartItems((currentItems) =>
-      currentItems.filter((item) => item.productId !== productId),
-    );
-  };
-
-  const clearCart = () => {
-    updateCartItems(() => []);
-  };
+  const clearCart = useCallback(() => {
+    dispatch({ type: 'clear', key: cartStorageKey, currentItems });
+  }, [cartStorageKey, currentItems]);
 
   const cartProducts = useMemo(
     () =>
@@ -126,13 +146,16 @@ function CartProvider({ children }) {
     [cartItems],
   );
 
-  const itemCount = cartItems.reduce((total, item) => total + item.quantity, 0);
-  const cartSubtotal = cartProducts.reduce(
-    (total, product) => total + product.price * product.quantity,
-    0,
+  const itemCount = useMemo(
+    () => cartItems.reduce((total, item) => total + item.quantity, 0),
+    [cartItems],
+  );
+  const cartSubtotal = useMemo(
+    () => cartProducts.reduce((total, product) => total + product.price * product.quantity, 0),
+    [cartProducts],
   );
 
-  const value = {
+  const value = useMemo(() => ({
     addToCart,
     updateQuantity,
     removeFromCart,
@@ -140,7 +163,15 @@ function CartProvider({ children }) {
     cartProducts,
     itemCount,
     cartSubtotal,
-  };
+  }), [
+    addToCart,
+    updateQuantity,
+    removeFromCart,
+    clearCart,
+    cartProducts,
+    itemCount,
+    cartSubtotal,
+  ]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
@@ -155,4 +186,4 @@ function useCart() {
   return context;
 }
 
-export { CartProvider, useCart };
+export { CartProvider, cartReducer, useCart };
