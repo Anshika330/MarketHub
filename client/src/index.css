@@ -116,16 +116,30 @@ button {
   min-width: 0;
 }
 
+.account-avatar-control {
+  position: relative;
+  flex: 0 0 auto;
+}
+
 .account-avatar {
   display: grid;
   width: 2.45rem;
   height: 2.45rem;
-  flex: 0 0 auto;
   overflow: hidden;
   place-items: center;
   border: 1px solid #e8ebf0;
   border-radius: 50%;
   background: #f3f5f8;
+  cursor: pointer;
+  padding: 0;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.account-avatar:hover,
+.account-avatar:focus-visible {
+  border-color: #c85f48;
+  box-shadow: 0 0 0 3px rgba(200, 95, 72, 0.16);
+  outline: none;
 }
 
 .account-avatar img,
@@ -178,20 +192,51 @@ button {
   font-size: 0.62rem;
 }
 
-.account-avatar-upload {
-  position: relative;
-  color: #536687;
+.account-avatar-dropdown {
+  position: absolute;
+  top: calc(100% + 0.55rem);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  width: min(14rem, calc(100vw - 2rem));
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.6rem;
+  border: 1px solid #e8ebf0;
+  border-radius: 0.7rem;
+  background: #ffffff;
+  box-shadow: 0 14px 32px rgba(23, 32, 51, 0.16);
+}
+
+.account-avatar-action {
+  width: 100%;
+  padding: 0.6rem 0.65rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: #273148;
   cursor: pointer;
-  font-size: 0.65rem;
-  font-weight: 700;
+  font: inherit;
+  font-size: 0.78rem;
+  text-align: left;
 }
 
-.account-avatar-upload:focus-within {
-  outline: 2px solid #536687;
-  outline-offset: 2px;
+.account-avatar-action:hover,
+.account-avatar-action:focus-visible {
+  background: #f3f5f8;
+  outline: none;
 }
 
-.account-avatar-upload input {
+.account-avatar-action--remove {
+  color: #b85942;
+}
+
+.account-avatar-action:disabled {
+  color: #9aa1ad;
+  cursor: not-allowed;
+}
+
+.account-avatar-file-input {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -205,8 +250,10 @@ button {
 .account-avatar-guidance,
 .account-avatar-error,
 .account-avatar-success {
+  display: block;
+  padding: 0.15rem 0.65rem;
   max-width: 12rem;
-  font-size: 0.58rem;
+  font-size: 0.65rem;
 }
 
 .account-avatar-guidance {

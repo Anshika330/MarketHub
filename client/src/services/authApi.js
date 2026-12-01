@@ -37,4 +37,21 @@ async function uploadProfileImage(file) {
   return data.user;
 }
 
-export { TOKEN_KEY, fetchMe, fetchUsers, login, signup, updateUserStatus, uploadProfileImage };
+async function removeProfileImage() {
+  const data = await request('/uploads/profile-image', { method: 'DELETE' });
+  if (!data?.user || typeof data.user !== 'object') {
+    throw new Error('The profile image service returned an invalid user.');
+  }
+  return data.user;
+}
+
+export {
+  TOKEN_KEY,
+  fetchMe,
+  fetchUsers,
+  login,
+  removeProfileImage,
+  signup,
+  updateUserStatus,
+  uploadProfileImage,
+};

@@ -22,6 +22,8 @@ function renderLogin(initialEntries = ['/login']) {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/checkout" element={<h1>Checkout destination</h1>} />
         <Route path="/shop" element={<h1>Shop destination</h1>} />
+        <Route path="/vendor/dashboard" element={<h1>Vendor dashboard destination</h1>} />
+        <Route path="/admin/dashboard" element={<h1>Admin dashboard destination</h1>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -96,6 +98,24 @@ describe('authentication forms', () => {
     await user.click(screen.getByRole('button', { name: /log in/i }));
 
     expect(await screen.findByRole('heading', { name: 'Checkout destination' })).toBeTruthy();
+  });
+
+  it.each([
+    ['Vendor', 'Vendor dashboard destination'],
+    ['Admin', 'Admin dashboard destination'],
+  ])('routes successful %s logins to the role dashboard', async (role, destination) => {
+    const user = userEvent.setup();
+    authMock.login.mockResolvedValue({
+      success: true,
+      user: { id: `synthetic-${role.toLowerCase()}`, role },
+    });
+    renderLogin();
+
+    await user.type(screen.getByLabelText(/Email address/), `${role.toLowerCase()}@example.test`);
+    await user.type(screen.getByLabelText(/^Password/), 'synthetic-password');
+    await user.click(screen.getByRole('button', { name: /log in/i }));
+
+    expect(await screen.findByRole('heading', { name: destination })).toBeTruthy();
   });
 
   it('validates signup fields and navigates to login after successful registration', async () => {

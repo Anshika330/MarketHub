@@ -807,9 +807,18 @@ test('MongoDB and Mongoose syllabus examples use only an isolated database', asy
           body: form,
         });
       };
+      const removeProfileImage = (token, query = '') => fetch(
+        `${baseUrl}/api/uploads/profile-image${query}`,
+        {
+          method: 'DELETE',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        },
+      );
 
       const unauthenticatedProfileUpload = await uploadProfileImage('');
       assert.equal(unauthenticatedProfileUpload.status, 401);
+      const unauthenticatedProfileRemoval = await removeProfileImage('');
+      assert.equal(unauthenticatedProfileRemoval.status, 401);
 
       const unsupportedProfileUpload = await uploadProfileImage(customerToken, {
         fileContents: 'not an image',
@@ -835,7 +844,7 @@ test('MongoDB and Mongoose syllabus examples use only an isolated database', asy
       assert.equal(customerProfilePayload.data.user.role, 'Customer');
       assert.equal(customerProfilePayload.data.user.passwordHash, undefined);
       assert.match(customerProfilePayload.data.user.avatarUrl, /^https?:\/\/[^/]+\/uploads\/[0-9a-f-]{36}\.png$/);
-      trackUploadedFile(customerProfilePayload.data.user.avatarUrl);
+      const customerProfileFilePath = trackUploadedFile(customerProfilePayload.data.user.avatarUrl);
       const storedCustomer = await User.findByBusinessId(customerId);
       const storedAdmin = await User.findByBusinessId(journeyAdmin.id);
       assert.equal(storedCustomer.avatarUrl, customerProfilePayload.data.user.avatarUrl);
@@ -848,7 +857,25 @@ test('MongoDB and Mongoose syllabus examples use only an isolated database', asy
       assert.equal(adminProfileUpload.status, 201);
       assert.equal(adminProfilePayload.data.user.id, journeyAdmin.id);
       assert.equal(adminProfilePayload.data.user.role, 'Admin');
-      trackUploadedFile(adminProfilePayload.data.user.avatarUrl);
+      const adminAvatarUrl = adminProfilePayload.data.user.avatarUrl;
+      const adminProfileFilePath = trackUploadedFile(adminAvatarUrl);
+
+      const customerProfileRemoval = await removeProfileImage(
+        customerToken,
+        `?userId=${encodeURIComponent(journeyAdmin.id)}&role=Admin`,
+      );
+      const customerProfileRemovalPayload = await customerProfileRemoval.json();
+      assert.equal(customerProfileRemoval.status, 200);
+      assert.equal(customerProfileRemovalPayload.data.user.id, customerId);
+      assert.equal(customerProfileRemovalPayload.data.user.avatarUrl, null);
+      assert.equal(customerProfileRemovalPayload.data.user.passwordHash, undefined);
+      assert.equal((await User.findByBusinessId(customerId)).avatarUrl, null);
+      assert.equal((await User.findByBusinessId(journeyAdmin.id)).avatarUrl, adminAvatarUrl);
+      assert.equal(
+        (await fetch(`${baseUrl}${new URL(customerProfilePayload.data.user.avatarUrl).pathname}`)).status,
+        404,
+      );
+      uploadedTestFiles.delete(customerProfileFilePath);
 
       const pendingVendorProfileUpload = await uploadProfileImage(pendingVendorToken);
       const pendingVendorProfilePayload = await pendingVendorProfileUpload.json();
@@ -856,7 +883,32 @@ test('MongoDB and Mongoose syllabus examples use only an isolated database', asy
       assert.equal(pendingVendorProfilePayload.data.user.id, pendingVendor.id);
       assert.equal(pendingVendorProfilePayload.data.user.role, 'Vendor');
       assert.equal(pendingVendorProfilePayload.data.user.status, 'Pending');
-      trackUploadedFile(pendingVendorProfilePayload.data.user.avatarUrl);
+      const vendorProfileFilePath = trackUploadedFile(pendingVendorProfilePayload.data.user.avatarUrl);
+
+      for (const profile of [
+        {
+          token: adminToken,
+          id: journeyAdmin.id,
+          filePath: adminProfileFilePath,
+        },
+        {
+          token: pendingVendorToken,
+          id: pendingVendor.id,
+          filePath: vendorProfileFilePath,
+        },
+      ]) {
+        const response = await removeProfileImage(profile.token);
+        const payload = await response.json();
+        assert.equal(response.status, 200);
+        assert.equal(payload.data.user.id, profile.id);
+        assert.equal(payload.data.user.avatarUrl, null);
+        assert.equal((await User.findByBusinessId(profile.id)).avatarUrl, null);
+        assert.equal(
+          (await fetch(`${baseUrl}/uploads/${path.basename(profile.filePath)}`)).status,
+          404,
+        );
+        uploadedTestFiles.delete(profile.filePath);
+      }
 
       const forgedImageForm = new FormData();
       forgedImageForm.append('image', new Blob(['not an image'], { type: 'image/png' }), 'fake.png');

@@ -3,6 +3,7 @@ import {
   fetchMe,
   fetchUsers,
   login as loginRequest,
+  removeProfileImage as removeProfileImageRequest,
   signup as signupRequest,
   TOKEN_KEY,
   updateUserStatus,
@@ -102,6 +103,18 @@ function AuthProvider({ children }) {
     return updatedUser;
   };
 
+  const removeProfilePicture = async () => {
+    const requestToken = localStorage.getItem(TOKEN_KEY);
+    const updatedUser = await removeProfileImageRequest();
+    if (!requestToken || localStorage.getItem(TOKEN_KEY) !== requestToken) {
+      return null;
+    }
+
+    setCurrentUser(updatedUser);
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updatedUser));
+    return updatedUser;
+  };
+
   const logout = () => {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(SESSION_STORAGE_KEY);
@@ -118,6 +131,7 @@ function AuthProvider({ children }) {
       getUserById,
       updateVendorStatus,
       updateProfilePicture,
+      removeProfilePicture,
       refreshSession,
     }}>
       {children}

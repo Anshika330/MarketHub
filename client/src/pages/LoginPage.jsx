@@ -2,6 +2,12 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
+function destinationForUser(user, fallback = '/shop') {
+  if (user.role === 'Admin') return '/admin/dashboard';
+  if (user.role === 'Vendor') return '/vendor/dashboard';
+  return fallback;
+}
+
 function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -15,7 +21,7 @@ function LoginPage() {
   if (currentUser) {
     return (
       <Navigate
-        to={currentUser.role === 'Vendor' ? '/vendor/dashboard' : '/shop'}
+        to={destinationForUser(currentUser)}
         replace
       />
     );
@@ -50,10 +56,7 @@ function LoginPage() {
         return;
       }
 
-      const destination =
-        result.user.role === 'Vendor'
-          ? '/vendor/dashboard'
-          : location.state?.from || '/shop';
+      const destination = destinationForUser(result.user, location.state?.from || '/shop');
       navigate(destination, { replace: true });
     } catch (error) {
       setFormError(error instanceof Error ? error.message : 'Unable to log in. Please try again.');

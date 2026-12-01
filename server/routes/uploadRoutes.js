@@ -48,6 +48,32 @@ function detectedImageExtension(buffer) {
   return null;
 }
 
+function storedProfileImagePath(avatarUrl) {
+  if (typeof avatarUrl !== 'string') {
+    return null;
+  }
+
+  let url;
+  try {
+    url = new URL(avatarUrl);
+  } catch {
+    return null;
+  }
+  if (url.origin !== PUBLIC_BASE_URL) {
+    return null;
+  }
+
+  const filename = path.basename(url.pathname);
+  if (
+    url.pathname !== `/uploads/${filename}` ||
+    !/^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(filename)
+  ) {
+    return null;
+  }
+
+  return path.join(uploadDirectory, filename);
+}
+
 uploadRoutes.post(
   '/images',
   authenticate,
@@ -131,6 +157,36 @@ uploadRoutes.post(
     }
 
     return res.status(201).json({
+      success: true,
+      data: { user: publicUser(user) },
+    });
+  },
+);
+
+uploadRoutes.delete(
+  '/profile-image',
+  authenticate,
+  async (req, res) => {
+    const imagePath = storedProfileImagePath(req.user.avatarUrl);
+    const user = await updateUserAvatar(req.user.id, null);
+    if (!user) {
+      throw new AppError(404, 'User not found.');
+    }
+
+    if (imagePath) {
+      try {
+        await unlink(imagePath);
+      } catch (error) {
+        if (error?.code !== 'ENOENT') {
+          console.error(
+            'Profile picture was detached from the account but its file could not be deleted.',
+            error,
+          );
+        }
+      }
+    }
+
+    return res.json({
       success: true,
       data: { user: publicUser(user) },
     });
